@@ -1,0 +1,168 @@
+// prisma/schema.prisma
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ===== MERCHANT (Vendeur) =====
+model Merchant {
+  id              String      @id @default(cuid())
+  name            String
+  email           String      @unique
+  logo            String?
+  color           String      @default("#000000")
+  phone           String
+  address         String
+  bankAccount     String?
+
+  users           User[]
+  products        Product[]
+  orders          Order[]
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@map("merchants")
+}
+
+// ===== USER =====
+model User {
+  id              String      @id @default(cuid())
+  email           String      @unique
+  password        String
+  name            String
+  role            String      @default("merchant")
+
+  merchantId      String
+  merchant        Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([merchantId])
+  @@map("users")
+}
+
+// ===== PRODUCT =====
+model Product {
+  id              String      @id @default(cuid())
+  name            String
+  description     String?
+  price           Float
+  image           String?
+  category        String?
+  stock           Int?
+
+  merchantId      String
+  merchant        Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  orderItems      OrderItem[]
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([merchantId])
+  @@map("products")
+}
+
+// ===== ORDER =====
+model Order {
+  id              String      @id @default(cuid())
+  orderNumber     String      @unique
+  status          String      @default("pending")
+
+  clientName      String
+  clientPhone     String
+  clientAddress   String
+  clientNotes     String?
+
+  paymentMethod   String      @default("cash_on_delivery")
+  paymentStatus   String      @default("unpaid")
+
+  totalAmount     Float
+
+  merchantId      String
+  merchant        Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  items           OrderItem[]
+  payment         Payment?
+  delivery        Delivery?
+  invoice         Invoice?
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([merchantId])
+  @@index([status])
+  @@map("orders")
+}
+
+// ===== ORDER ITEM =====
+model OrderItem {
+  id              String      @id @default(cuid())
+  quantity        Int
+  price           Float
+
+  productId       String
+  product         Product     @relation(fields: [productId], references: [id])
+
+  orderId         String
+  order           Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+// ===== PAYMENT =====
+model Payment {
+  id              String      @id @default(cuid())
+  method          String
+  status          String      @default("pending")
+  amount          Float
+  transactionId   String?
+
+  orderId         String      @unique
+  order           Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@map("payments")
+}
+
+// ===== DELIVERY =====
+model Delivery {
+  id              String      @id @default(cuid())
+  status          String      @default("pending")
+  driverName      String?
+  driverPhone     String?
+  estimatedDate   DateTime?
+  actualDate      DateTime?
+
+  orderId         String      @unique
+  order           Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@map("deliveries")
+}
+
+// ===== INVOICE =====
+model Invoice {
+  id              String      @id @default(cuid())
+  invoiceNumber   String      @unique
+  pdfUrl          String?
+
+  orderId         String      @unique
+  order           Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime    @default(now())
+
+  @@map("invoices")
+}
