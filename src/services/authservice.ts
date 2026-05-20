@@ -1,90 +1,94 @@
 import { PrismaClient } from '@prisma/client';
+import { ConflictError, AuthError, NotFoundError } from '../utils/errors';
+import { BaseService, ServiceDependencies } from './BaseService';
+import { generateToken, verifyToken } from '../utils/jwt';
 import { hashPassword, comparePassword } from '../utils/password';
-import { generateToken } from '../utils/jwt';
-import { ConflictError, AuthError, ValidationError } from '../utils/errors';
+import {
+  RegisterInput,
+  LoginInput,
+  RegisterResponse,
+  LoginResponse,
+} from '../types/auth';
+import { resetLoginAttempts, trackLoginAttempt } from '../middleware/auth';
 
-const prisma = new PrismaClient();
-
-interface RegisterInput {
-  merchantName: string;
-  email: string;
-  password: string;
-  phone: string;
-  address: string;
-}
-
-interface LoginInput {
-  email: string;
-  password: string;
-}
-
-interface AuthResponse {
-  success: boolean;
-  message: string;
-  data?: {
-    merchant: {
-      id: string;
-      name: string;
-      email: string;
-    };
-    user: {
-      id: string;
-      email: string;
-    };
-    token: string;
+/**
+ * Type for transaction result
+ */
+interface RegisterTransactionResult {
+  merchant: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  user: {
+    id: string;
+    email: string;
   };
 }
 
-export const authService = {
-  // Register new merchant
-  register: async (input: RegisterInput): Promise<AuthResponse> => {
-    try {
-      console.log('🔍 Register service called with:', input);
+/**
+ * AuthService - handles authentication logic
+ */
+export class AuthService extends BaseService {
+  constructor(dependencies: ServiceDependencies) {
+    super(dependencies);
+  }
 
-      // Vérifier que l'email n'existe pas
-      const existingUser = await prisma.user.findUnique({
+  /**
+   * Register a new merchant
+   */
+  async register(input: RegisterInput): Promise<RegisterResponse> {
+    return this.measurePerformance('register', async () => {
+      this.log('Starting registration', { email: input.email });
+
+      // Check if email already exists
+      const existingUser = await this.prisma.user.findUnique({
         where: { email: input.email },
       });
 
-      console.log('📧 Existing user check:', existingUser);
-
       if (existingUser) {
+        this.logSecurity('Registration attempted with existing email', {
+          email: input.email,
+        });
         throw new ConflictError('Email already registered');
       }
 
-      // Hasher le password
+      // Hash password
       const hashedPassword = await hashPassword(input.password);
-      console.log('🔐 Password hashed');
+      this.debug('Password hashed');
 
-      // Créer le merchant
-      const merchant = await prisma.merchant.create({
-        data: {
-          name: input.merchantName,
-          email: input.email,
-          phone: input.phone,
-          address: input.address,
-        },
+      // Create merchant and user in transaction
+      const result = await this.transaction(async (tx) => {
+        const merchant = await tx.merchant.create({
+          data: {
+            name: input.merchantName,
+            email: input.email,
+          },
+        });
+
+        const user = await tx.user.create({
+          data: {
+            email: input.email,
+            password: hashedPassword,
+            phone: input.phone,
+            address: input.address,
+            merchantId: merchant.id,
+          },
+        });
+
+        return { merchant, user };
       });
 
-      console.log('🏪 Merchant created:', merchant.id);
-
-      // Créer l'utilisateur
-      const user = await prisma.user.create({
-        data: {
-          email: input.email,
-          password: hashedPassword,
-          name: input.merchantName,
-          merchantId: merchant.id,
-        },
+      this.log('User registered successfully', {
+        userId: result.user.id,
+        merchantId: result.merchant.id,
       });
 
-      console.log('👤 User created:', user.id);
-
-      // Générer token JWT
+      // Generate token
       const token = generateToken({
-        userId: user.id,
-        merchantId: merchant.id,
-        email: user.email,
+        userId: result.user.id,
+        merchantId: result.merchant.id,
+        email: result.user.email,
       });
 
       return {
@@ -92,74 +96,73 @@ export const authService = {
         message: 'Registration successful',
         data: {
           merchant: {
-            id: merchant.id,
-            name: merchant.name,
-            email: merchant.email,
+            id: result.merchant.id,
+            name: result.merchant.name,
+            email: result.merchant.email,
           },
           user: {
-            id: user.id,
-            email: user.email,
+            id: result.user.id,
+            email: result.user.email,
           },
           token,
         },
       };
-    } catch (error) {
-      console.error('🚨 Register service detailed error:', {
-        message: error instanceof Error ? error.message : 'Unknown error',
-        code: (error as any).code,
-        meta: (error as any).meta,
-        stack: error instanceof Error ? error.stack : undefined,
-      });
+    });
+  }
 
-      if (error instanceof ConflictError) {
-        throw error;
-      }
+  /**
+   * Login user
+   */
+  async login(input: LoginInput): Promise<LoginResponse> {
+    return this.measurePerformance('login', async () => {
+      this.debug('Login attempt', { email: input.email });
 
-      if (error instanceof Error) {
-        throw error;
-      }
-
-      throw new Error('Registration failed');
-    }
-  },
-
-  // Login user
-  login: async (input: LoginInput): Promise<AuthResponse> => {
-    try {
-      console.log('🔍 Login service called with email:', input.email);
-
-      // Chercher l'utilisateur
-      const user = await prisma.user.findUnique({
+      // Find user by email
+      const user = await this.prisma.user.findUnique({
         where: { email: input.email },
-        include: { merchant: true },
+        include: {
+          merchant: true,
+        },
       });
-
-      console.log('👤 User found:', user ? user.id : 'not found');
 
       if (!user) {
+        this.logSecurity('Failed login attempt - user not found', {
+          email: input.email,
+        });
+        trackLoginAttempt(input.email, false);
         throw new AuthError('Invalid email or password');
       }
 
-      // Vérifier le password
+      // Compare passwords
       const isPasswordValid = await comparePassword(
         input.password,
         user.password
       );
 
-      console.log('🔐 Password valid:', isPasswordValid);
-
       if (!isPasswordValid) {
+        this.logSecurity('Failed login attempt - invalid password', {
+          email: input.email,
+          userId: user.id,
+        });
+        trackLoginAttempt(input.email, false);
         throw new AuthError('Invalid email or password');
       }
 
-      // Générer token JWT
-      const token = generateToken({
+      // Reset login attempts on successful login
+      resetLoginAttempts(input.email);
+      trackLoginAttempt(input.email, true);
+
+      this.log('User logged in successfully', {
         userId: user.id,
-        merchantId: user.merchantId,
-        email: user.email,
+        merchantId: user.merchant.id,
       });
 
-      console.log('🎫 Token generated');
+      // Generate token
+      const token = generateToken({
+        userId: user.id,
+        merchantId: user.merchant.id,
+        email: user.email,
+      });
 
       return {
         success: true,
@@ -177,40 +180,63 @@ export const authService = {
           token,
         },
       };
-    } catch (error) {
-      console.error('🚨 Login service error:', {
-        message: error instanceof Error ? error.message : 'Unknown error',
-        code: (error as any).code,
-        meta: (error as any).meta,
-      });
+    });
+  }
 
-      if (error instanceof AuthError) {
-        throw error;
-      }
+  /**
+   * Get current user info
+   */
+  async getCurrentUser(
+    userId: string,
+    merchantId: string
+  ): Promise<{
+    success: boolean;
+    data: {
+      user: {
+        id: string;
+        email: string;
+      };
+      merchant: {
+        id: string;
+        name: string;
+      };
+    };
+  }> {
+    return this.measurePerformance('getCurrentUser', async () => {
+      this.debug('Fetching user data', { userId, merchantId });
 
-      if (error instanceof Error) {
-        throw error;
-      }
-
-      throw new Error('Login failed');
-    }
-  },
-
-  // Get current user
-  getCurrentUser: async (userId: string, merchantId: string) => {
-    try {
-      console.log('🔍 Get user called:', { userId, merchantId });
-
-      const user = await prisma.user.findUnique({
+      // Get user
+      const user = await this.prisma.user.findUnique({
         where: { id: userId },
-        include: { merchant: true },
+        include: {
+          merchant: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
       });
 
-      console.log('👤 User fetched:', user ? user.id : 'not found');
-
-      if (!user || user.merchantId !== merchantId) {
-        throw new AuthError('User not found');
+      if (!user) {
+        this.logSecurity('Attempted access for non-existent user', {
+          userId,
+          merchantId,
+        });
+        throw new NotFoundError('User');
       }
+
+      // Verify tenant isolation
+      if (user.merchant.id !== merchantId) {
+        this.logSecurity('Cross-tenant access attempt', {
+          userId,
+          requestedMerchantId: merchantId,
+          userMerchantId: user.merchant.id,
+        });
+        throw new NotFoundError('User');
+      }
+
+      this.log('User data retrieved', { userId });
 
       return {
         success: true,
@@ -218,29 +244,18 @@ export const authService = {
           user: {
             id: user.id,
             email: user.email,
-            name: user.name,
           },
           merchant: {
             id: user.merchant.id,
             name: user.merchant.name,
-            email: user.merchant.email,
-            phone: user.merchant.phone,
-            address: user.merchant.address,
           },
         },
       };
-    } catch (error) {
-      console.error('🚨 Get user error:', error);
+    });
+  }
+}
 
-      if (error instanceof AuthError) {
-        throw error;
-      }
-
-      if (error instanceof Error) {
-        throw error;
-      }
-
-      throw new Error('Failed to get user');
-    }
-  },
-};
+// Export singleton instance
+export const authService = new AuthService({
+  prisma: new PrismaClient(),
+});

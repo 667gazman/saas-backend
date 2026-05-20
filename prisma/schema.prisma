@@ -1,168 +1,243 @@
-// prisma/schema.prisma
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
-generator client {
-  provider = "prisma-client-js"
-}
+// ==========================================
+// MERCHANT MODEL
+// ==========================================
 
-// ===== MERCHANT (Vendeur) =====
 model Merchant {
-  id              String      @id @default(cuid())
-  name            String
-  email           String      @unique
-  logo            String?
-  color           String      @default("#000000")
-  phone           String
-  address         String
-  bankAccount     String?
+  id                String      @id @default(cuid())
+  name              String
+  email             String      @unique
+  phone             String?
+  address           String?
+  logo              String?
+  description       String?
+  
+  // Relations
+  users             User[]
+  products          Product[]
+  orders            Order[]
+  payments          Payment[]
+  deliveries        Delivery[]
+  invoices          Invoice[]
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
-  users           User[]
-  products        Product[]
-  orders          Order[]
-
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-
+  @@index([email])
   @@map("merchants")
 }
 
-// ===== USER =====
+// ==========================================
+// USER MODEL
+// ==========================================
+
 model User {
-  id              String      @id @default(cuid())
-  email           String      @unique
-  password        String
-  name            String
-  role            String      @default("merchant")
-
-  merchantId      String
-  merchant        Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  id                String      @id @default(cuid())
+  merchantId        String
+  merchant          Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  
+  email             String      @unique
+  password          String
+  phone             String?
+  address           String?
+  
+  // Account status
+  isActive          Boolean     @default(true)
+  lastLogin         DateTime?
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
   @@index([merchantId])
+  @@index([email])
   @@map("users")
 }
 
-// ===== PRODUCT =====
+// ==========================================
+// PRODUCT MODEL
+// ==========================================
+
 model Product {
-  id              String      @id @default(cuid())
-  name            String
-  description     String?
-  price           Float
-  image           String?
-  category        String?
-  stock           Int?
-
-  merchantId      String
-  merchant        Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-
-  orderItems      OrderItem[]
-
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  id                String      @id @default(cuid())
+  merchantId        String
+  merchant          Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  
+  name              String
+  description       String?
+  price             Float
+  image             String?
+  category          String?
+  stock             Int         @default(0)
+  
+  // Relations
+  orderItems        OrderItem[]
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
   @@index([merchantId])
+  @@index([category])
+  @@index([name])
   @@map("products")
 }
 
-// ===== ORDER =====
+// ==========================================
+// ORDER MODEL
+// ==========================================
+
 model Order {
-  id              String      @id @default(cuid())
-  orderNumber     String      @unique
-  status          String      @default("pending")
-
-  clientName      String
-  clientPhone     String
-  clientAddress   String
-  clientNotes     String?
-
-  paymentMethod   String      @default("cash_on_delivery")
-  paymentStatus   String      @default("unpaid")
-
-  totalAmount     Float
-
-  merchantId      String
-  merchant        Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-
-  items           OrderItem[]
-  payment         Payment?
-  delivery        Delivery?
-  invoice         Invoice?
-
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  id                String      @id @default(cuid())
+  merchantId        String
+  merchant          Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  
+  // Customer info
+  customerName      String
+  customerEmail     String
+  customerPhone     String
+  deliveryAddress   String
+  
+  // Order details
+  status            String      @default("pending") // pending, confirmed, shipped, delivered, cancelled
+  totalAmount       Float
+  paymentMethod     String      // cash, online, wave, orange_money
+  deliveryMethod    String      // pickup, delivery
+  
+  // Relations
+  orderItems        OrderItem[]
+  payments          Payment[]
+  deliveries        Delivery[]
+  invoices          Invoice[]
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
   @@index([merchantId])
   @@index([status])
+  @@index([createdAt])
   @@map("orders")
 }
 
-// ===== ORDER ITEM =====
+// ==========================================
+// ORDER ITEM MODEL
+// ==========================================
+
 model OrderItem {
-  id              String      @id @default(cuid())
-  quantity        Int
-  price           Float
-
-  productId       String
-  product         Product     @relation(fields: [productId], references: [id])
-
-  orderId         String
-  order           Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id                String      @id @default(cuid())
+  orderId           String
+  order             Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  productId         String
+  product           Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  
+  quantity          Int
+  price             Float
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
   @@index([orderId])
+  @@index([productId])
   @@map("order_items")
 }
 
-// ===== PAYMENT =====
+// ==========================================
+// PAYMENT MODEL
+// ==========================================
+
 model Payment {
-  id              String      @id @default(cuid())
-  method          String
-  status          String      @default("pending")
-  amount          Float
-  transactionId   String?
+  id                String      @id @default(cuid())
+  merchantId        String
+  merchant          Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  
+  orderId           String
+  order             Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  method            String      // cash, online, wave, orange_money
+  amount            Float
+  status            String      @default("pending") // pending, completed, failed
+  
+  transactionId     String?
+  reference         String?
+  notes             String?
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
-  orderId         String      @unique
-  order           Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-
+  @@index([merchantId])
+  @@index([orderId])
+  @@index([status])
   @@map("payments")
 }
 
-// ===== DELIVERY =====
+// ==========================================
+// DELIVERY MODEL
+// ==========================================
+
 model Delivery {
-  id              String      @id @default(cuid())
-  status          String      @default("pending")
-  driverName      String?
-  driverPhone     String?
-  estimatedDate   DateTime?
-  actualDate      DateTime?
+  id                String      @id @default(cuid())
+  merchantId        String
+  merchant          Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  
+  orderId           String
+  order             Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  status            String      @default("pending") // pending, in_transit, delivered, cancelled
+  address           String
+  notes             String?
+  
+  // Driver info (optional)
+  driverName        String?
+  driverPhone       String?
+  
+  // Tracking
+  estimatedDate     DateTime?
+  actualDate        DateTime?
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
-  orderId         String      @unique
-  order           Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-
+  @@index([merchantId])
+  @@index([orderId])
+  @@index([status])
   @@map("deliveries")
 }
 
-// ===== INVOICE =====
+// ==========================================
+// INVOICE MODEL
+// ==========================================
+
 model Invoice {
-  id              String      @id @default(cuid())
-  invoiceNumber   String      @unique
-  pdfUrl          String?
+  id                String      @id @default(cuid())
+  merchantId        String
+  merchant          Merchant    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  
+  orderId           String
+  order             Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  invoiceNumber     String      @unique
+  amount            Float
+  status            String      @default("pending") // pending, sent, paid, overdue
+  
+  // Invoice details
+  dueDate           DateTime?
+  notes             String?
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
 
-  orderId         String      @unique
-  order           Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  createdAt       DateTime    @default(now())
-
+  @@index([merchantId])
+  @@index([orderId])
+  @@index([status])
   @@map("invoices")
 }

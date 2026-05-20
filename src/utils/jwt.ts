@@ -3,13 +3,8 @@ import { env } from '../env';
 import { JwtPayload } from '../types';
 
 export const generateToken = (payload: JwtPayload): string => {
-  return jwt.sign(
-    payload,
-    env.JWT_SECRET,
-    {
-      expiresIn: '7d' // Force une string fixe
-    }
-  );
+  // cast to any to avoid TypeScript mismatches with jsonwebtoken types
+  return jwt.sign(payload as any, env.JWT_SECRET as any, { expiresIn: env.JWT_EXPIRE } as any);
 };
 
 export const verifyToken = (token: string): JwtPayload => {

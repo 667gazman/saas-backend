@@ -1,51 +1,35 @@
-import dotenv from 'dotenv';
-dotenv.config();
-
 import app from './app';
-import { env } from './env';
 import { PrismaClient } from '@prisma/client';
 
-const prisma = new PrismaClient({
-  // Augmenter les timeouts
-  datasources: {
-    db: {
-      url: env.DATABASE_URL,
-    },
-  },
-});
+const prisma = new PrismaClient();
+const PORT = process.env.PORT || 3000;
 
-const startServer = async (): Promise<void> => {
+const startServer = async () => {
   try {
-    // Test connexion DB avec timeout
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('DB timeout')), 10000)
-    );
-
-    await Promise.race([
-      prisma.$connect(),
-      timeoutPromise,
-    ]);
-    
+    // Test DB connection
+    await prisma.$connect();
     console.log('✅ Database connected');
 
-    // Démarrer serveur
-    app.listen(env.PORT, () => {
-      console.log(`✅ Server running on port ${env.PORT}`);
-      console.log(`📍 Environment: ${env.NODE_ENV}`);
-      console.log(`🌐 API: http://localhost:${env.PORT}/api`);
+    // Start server
+    const server = app.listen(PORT, () => {
+      console.log(`✅ Server running on port ${PORT}`);
+      console.log(`📍 Environment: ${process.env.NODE_ENV || 'development'}`);
+      console.log(`🌐 API: http://localhost:${PORT}/api`);
+    });
+
+    // Handle graceful shutdown
+    process.on('SIGTERM', () => {
+      console.log('SIGTERM received, closing server...');
+      server.close(async () => {
+        await prisma.$disconnect();
+        process.exit(0);
+      });
     });
   } catch (error) {
-    console.error('❌ Failed to start server:', error);
+    console.error('❌ Server start error:', error);
     await prisma.$disconnect();
     process.exit(1);
   }
 };
-
-// Graceful shutdown
-process.on('SIGINT', async () => {
-  console.log('\n📤 Shutting down gracefully...');
-  await prisma.$disconnect();
-  process.exit(0);
-});
 
 startServer();
