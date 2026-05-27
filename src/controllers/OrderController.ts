@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { orderService } from '../services/OrderService';
+import { orderService } from '../services/orderService';
 import { ZodError } from 'zod';
 import { AppError } from '../utils/errors';
 

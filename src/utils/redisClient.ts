@@ -11,10 +11,15 @@ export const getRedisClient = (): RedisClientType | null => {
     return null;
   }
 
-  const url = env.REDIS_URL || process.env.REDIS_URL || 'redis://127.0.0.1:6379';
+  const url = env.REDIS_URL || 'redis://127.0.0.1:6379';
+  const password = env.REDIS_PASSWORD;
 
   try {
-    client = createClient({ url }) as RedisClientType;
+    client = createClient({ 
+      url,
+      password: password || undefined
+    }) as RedisClientType;
+
     client.on('error', (err) => {
       // eslint-disable-next-line no-console
       console.warn('Redis client error', (err as any)?.message || err);

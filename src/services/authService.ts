@@ -1,6 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../prisma/client';
 import { ConflictError, AuthError, NotFoundError } from '../utils/errors';
-import { BaseService, ServiceDependencies } from './BaseService';
+import { BaseService, ServiceDependencies } from './baseService';
 import { generateToken, verifyToken } from '../utils/jwt';
 import { hashPassword, comparePassword } from '../utils/password';
 import {
@@ -257,5 +257,5 @@ export class AuthService extends BaseService {
 
 // Export singleton instance
 export const authService = new AuthService({
-  prisma: new PrismaClient(),
+  prisma,
 });

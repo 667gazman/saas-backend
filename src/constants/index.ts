@@ -1,10 +1,43 @@
 /**
+ * Validates and sanitizes CORS origins
+ */
+const validateOrigins = (origins: string): string[] => {
+  const originList = origins.split(',').map(o => o.trim());
+  const isProd = process.env.NODE_ENV === 'production';
+
+  return originList.filter(origin => {
+    if (!origin || origin === '*') return false; // Reject wildcards
+    
+    try {
+      const url = new URL(origin);
+      
+      // Reject localhost in production for security
+      if (isProd && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')) {
+        // eslint-disable-next-line no-console
+        console.warn(`[CORS] Rejected localhost origin in production: ${origin}`);
+        return false;
+      }
+
+      return url.protocol === 'http:' || url.protocol === 'https:';
+    } catch {
+      // eslint-disable-next-line no-console
+      console.error(`[CORS] Invalid origin URL skipped: ${origin}`);
+      return false;
+    }
+  });
+};
+
+const defaultOrigins = process.env.NODE_ENV === 'production' 
+  ? 'https://app.votre-saas.com' 
+  : 'http://localhost:3000,http://localhost:3001';
+
+/**
  * HTTP Configuration constants
  */
 export const HTTP_CONFIG = {
   PORT: process.env.PORT || 3000,
   NODE_ENV: process.env.NODE_ENV || 'development',
-  ALLOWED_ORIGINS: (process.env.CORS_ORIGIN || 'http://localhost:3000').split(','),
+  ALLOWED_ORIGINS: validateOrigins(process.env.CORS_ORIGIN || defaultOrigins),
   GLOBAL_RATE_LIMIT_WINDOW_MS: 15 * 60 * 1000,
   GLOBAL_RATE_LIMIT_MAX_REQUESTS: 100,
   REQUEST_TIMEOUT_MS: 30000,

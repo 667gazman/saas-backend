@@ -1,5 +1,6 @@
-import { PrismaClient } from '@prisma/client';
-import { BaseService, ServiceDependencies } from './BaseService';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../prisma/client';
+import { BaseService, ServiceDependencies } from './baseService';
 import { NotFoundError, ValidationError } from '../utils/errors';
 import {
   CreateProductInput,
@@ -75,7 +76,7 @@ export class ProductService extends BaseService {
       const skip = (options.page - 1) * options.limit;
 
       // Build where clause
-      const where: any = {
+      const where: Prisma.ProductWhereInput = {
         merchantId,
       };
 
@@ -90,16 +91,16 @@ export class ProductService extends BaseService {
         ];
       }
 
-      // Get total count
-      const total = await this.prisma.product.count({ where });
-
-      // Get products
-      const products = await this.prisma.product.findMany({
-        where,
-        skip,
-        take: options.limit,
-        orderBy: { createdAt: 'desc' },
-      });
+      // Get total count and products in parallel
+      const [total, products] = await Promise.all([
+        this.prisma.product.count({ where }),
+        this.prisma.product.findMany({
+          where,
+          skip,
+          take: options.limit,
+          orderBy: { createdAt: 'desc' },
+        })
+      ]);
 
       this.log(`Found ${products.length} products`, { merchantId });
 
@@ -248,5 +249,5 @@ export class ProductService extends BaseService {
 
 // Export singleton instance
 export const productService = new ProductService({
-  prisma: new PrismaClient(),
+  prisma,
 }); 

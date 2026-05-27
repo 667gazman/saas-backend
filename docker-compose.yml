@@ -8,6 +8,11 @@ services:
       POSTGRES_DB: saasdb
     volumes:
       - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d saasdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 #    ports:
 #      - '5433:5432'  # Exposer uniquement si nécessaire pour le debug externe
 
@@ -19,19 +24,22 @@ services:
 
   app:
     build: .
+    restart: always
     ports:
       - '3001:3000'  # ← Change 3000 en 3001
     environment:
       NODE_ENV: development
       PORT: 3000
-      DATABASE_URL: postgres://postgres:postgres@db:5432/saasdb  # ← Garde db:5432 (interne)
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/saasdb
       JWT_SECRET: change_this_to_a_very_long_secret_at_least_32_chars
       JWT_EXPIRE: 7d
       CORS_ORIGIN: http://localhost:3001  # ← Change en 3001
       REDIS_URL: redis://redis:6379  # ← Garde redis:6379 (interne)
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
 
 volumes:
   db-data:

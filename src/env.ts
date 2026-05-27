@@ -28,6 +28,7 @@ const envSchema = z.object({
   TWILIO_AUTH_TOKEN: z.string().optional(),
   TWILIO_PHONE_NUMBER: z.string().optional(),
   REDIS_URL: z.string().optional(),
+  REDIS_PASSWORD: z.string().min(1, 'REDIS_PASSWORD cannot be empty if provided').optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

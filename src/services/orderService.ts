@@ -1,5 +1,6 @@
-import { PrismaClient } from '@prisma/client';
-import { BaseService, ServiceDependencies } from './BaseService';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../prisma/client';
+import { BaseService, ServiceDependencies } from './baseService';
 import { NotFoundError, ValidationError } from '../utils/errors';
 
 /**
@@ -257,5 +258,5 @@ export class OrderService extends BaseService {
 
 // Export singleton instance
 export const orderService = new OrderService({
-  prisma: new PrismaClient(),
+  prisma,
 });

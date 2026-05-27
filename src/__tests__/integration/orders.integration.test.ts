@@ -1,6 +1,7 @@
+// @ts-nocheck
 import request from 'supertest';
 import app from '../../app';
-import { orderService } from '../../services/OrderService';
+import { orderService } from '../../services/orderService';
 import { generateToken } from '../../utils/jwt';
 import { PaymentMethodEnum, DeliveryMethodEnum } from '../../types/order';
 

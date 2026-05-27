@@ -10,6 +10,7 @@ import authRoutes from './routes/auth';
 import productRoutes from './routes/products';
 import orderRoutes from './routes/orders';
 import adminRoutes from './routes/admin';
+import healthRoutes from './routes/health';
 import { HTTP_CONFIG } from './constants';
 
 const app: Application = express();
@@ -48,13 +49,7 @@ app.use(tenantMiddleware);
 // ==========================================
 
 // Health check
-app.get('/api/health', (req: Request, res: Response) => {
-  res.json({
-    success: true,
-    message: 'Server is running',
-    timestamp: new Date().toISOString(),
-  });
-});
+app.use('/api/health', healthRoutes);
 
 // ==========================================
 // ROUTES AVEC AUTHENTIFICATION
