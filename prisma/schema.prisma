@@ -28,6 +28,7 @@ model Merchant {
   products          Product[]
   orders            Order[]
   payments          Payment[]
+  activityLogs      ActivityLog[]
   deliveries        Delivery[]
   invoices          Invoice[]
   
@@ -54,6 +55,7 @@ model User {
   
   // Account status
   isActive          Boolean     @default(true)
+  activityLogs      ActivityLog[]
   lastLogin         DateTime?
   
   createdAt         DateTime    @default(now())
@@ -240,4 +242,28 @@ model Invoice {
   @@index([orderId])
   @@index([status])
   @@map("invoices")
+}
+
+// ==========================================
+// ACTIVITY LOG MODEL
+// ==========================================
+
+model ActivityLog {
+  id          String    @id @default(cuid())
+  merchantId  String
+  merchant    Merchant  @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  userId      String?   // User who performed the action (optional, e.g., system actions)
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action      String    // e.g., "PRODUCT_CREATED", "ORDER_STATUS_UPDATED"
+  resourceType String   // e.g., "Product", "Order", "User"
+  resourceId  String    // ID of the resource affected
+  oldValue    Json?     // Previous state of the resource (optional)
+  newValue    Json?     // New state of the resource (optional)
+  timestamp   DateTime  @default(now())
+
+  @@index([merchantId])
+  @@index([userId])
+  @@index([resourceType])
+  @@index([resourceId])
+  @@map("activity_logs")
 }

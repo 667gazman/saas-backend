@@ -8,6 +8,16 @@ import { VALIDATION_MESSAGES, PAGINATION, PRODUCT_CONFIG } from './constants';
 import { DeliveryMethodEnum, PaymentMethodEnum } from './types/order';
 
 // ============================================
+// COMMON SCHEMAS
+// ============================================
+
+export const IdSchema = z.string().cuid('Invalid ID format');
+
+export const IdParamSchema = z.object({
+  id: IdSchema,
+});
+
+// ============================================
 // AUTH SCHEMAS
 // ============================================
 
@@ -181,3 +191,4 @@ export type ListProductsQuery = z.infer<typeof ListProductsQuerySchema>;
 export type CreateOrderInput = z.infer<typeof CreateOrderSchema>;
 export type ListOrdersQuery = z.infer<typeof ListOrdersQuerySchema>;
 export type PaginationInput = z.infer<typeof PaginationSchema>;
+export type IdParamInput = z.infer<typeof IdParamSchema>;

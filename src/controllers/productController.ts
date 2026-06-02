@@ -22,10 +22,11 @@ export const productController = {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
-    try {
-      const merchantId = (req as any).merchantId;
+    // Utilisation du typage étendu de Request
+    const merchantId = req.merchantId;
+    const userId = req.userId;
 
-      if (!merchantId) {
+    if (!merchantId) {
         res.status(401).json({
           success: false,
           message: 'Unauthorized',
@@ -34,26 +35,21 @@ export const productController = {
         return;
       }
 
+    if (!userId) { // userId est maintenant obligatoire pour logActivity
+      res.status(401).json({
+        success: false,
+        message: 'Authentication required',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
+    try {
       const validated = CreateProductSchema.parse(req.body);
-      const result = await productService.createProduct(validated, merchantId);
+      const result = await productService.createProduct(validated, merchantId, userId);
       res.status(201).json(result);
     } catch (error) {
-      if (error instanceof ZodError) {
-        const message = error.issues[0]?.message || 'Validation error';
-        res.status(400).json({
-          success: false,
-          message,
-          code: 'VALIDATION_ERROR',
-        });
-      } else if (error instanceof AppError) {
-        res.status(error.statusCode).json({
-          success: false,
-          message: error.message,
-          code: error.code,
-        });
-      } else {
-        next(error);
-      }
+      next(error); // La gestion d'erreur centralisée prendra le relais
     }
   },
 
@@ -65,10 +61,10 @@ export const productController = {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
-    try {
-      const merchantId = (req as any).merchantId;
+    // Utilisation du typage étendu de Request
+    const merchantId = req.merchantId;
 
-      if (!merchantId) {
+    if (!merchantId) {
         res.status(401).json({
           success: false,
           message: 'Unauthorized',
@@ -77,6 +73,7 @@ export const productController = {
         return;
       }
 
+    try {
       const validated = ListProductsQuerySchema.parse(req.query);
       const result = await productService.listProducts(merchantId, {
         category: validated.category,
@@ -87,16 +84,7 @@ export const productController = {
 
       res.status(200).json(result);
     } catch (error) {
-      if (error instanceof ZodError) {
-        const message = error.issues[0]?.message || 'Validation error';
-        res.status(400).json({
-          success: false,
-          message,
-          code: 'VALIDATION_ERROR',
-        });
-      } else {
-        next(error);
-      }
+      next(error); // La gestion d'erreur centralisée prendra le relais
     }
   },
 
@@ -108,40 +96,33 @@ export const productController = {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
+    // Utilisation du typage étendu de Request
+    const merchantId = req.merchantId;
+    const { id } = req.params;
+
+    if (!merchantId) {
+      res.status(401).json({
+        success: false,
+        message: 'Unauthorized',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
+    if (!id) {
+      res.status(400).json({
+        success: false,
+        message: 'Product ID required',
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+
     try {
-      const merchantId = (req as any).merchantId;
-      const { id } = req.params;
-
-      if (!merchantId) {
-        res.status(401).json({
-          success: false,
-          message: 'Unauthorized',
-          code: 'AUTH_ERROR',
-        });
-        return;
-      }
-
-      if (!id) {
-        res.status(400).json({
-          success: false,
-          message: 'Product ID required',
-          code: 'VALIDATION_ERROR',
-        });
-        return;
-      }
-
       const result = await productService.getProductById(id, merchantId);
       res.status(200).json(result);
     } catch (error) {
-      if (error instanceof AppError) {
-        res.status(error.statusCode).json({
-          success: false,
-          message: error.message,
-          code: error.code,
-        });
-      } else {
-        next(error);
-      }
+      next(error); // La gestion d'erreur centralisée prendra le relais
     }
   },
 
@@ -153,48 +134,44 @@ export const productController = {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
+    // Utilisation du typage étendu de Request
+    const merchantId = req.merchantId;
+    const userId = req.userId;
+    const { id } = req.params;
+
+    if (!merchantId) {
+      res.status(401).json({
+        success: false,
+        message: 'Unauthorized',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
+    if (!userId) { // userId est maintenant obligatoire pour logActivity
+      res.status(401).json({
+        success: false,
+        message: 'Authentication required',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
+    if (!id) {
+      res.status(400).json({
+        success: false,
+        message: 'Product ID required',
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+
     try {
-      const merchantId = (req as any).merchantId;
-      const { id } = req.params;
-
-      if (!merchantId) {
-        res.status(401).json({
-          success: false,
-          message: 'Unauthorized',
-          code: 'AUTH_ERROR',
-        });
-        return;
-      }
-
-      if (!id) {
-        res.status(400).json({
-          success: false,
-          message: 'Product ID required',
-          code: 'VALIDATION_ERROR',
-        });
-        return;
-      }
-
       const validated = UpdateProductSchema.parse(req.body);
-      const result = await productService.updateProduct(id, validated, merchantId);
+      const result = await productService.updateProduct(id, validated, merchantId, userId);
       res.status(200).json(result);
     } catch (error) {
-      if (error instanceof ZodError) {
-        const message = error.issues[0]?.message || 'Validation error';
-        res.status(400).json({
-          success: false,
-          message,
-          code: 'VALIDATION_ERROR',
-        });
-      } else if (error instanceof AppError) {
-        res.status(error.statusCode).json({
-          success: false,
-          message: error.message,
-          code: error.code,
-        });
-      } else {
-        next(error);
-      }
+      next(error); // La gestion d'erreur centralisée prendra le relais
     }
   },
 
@@ -206,40 +183,43 @@ export const productController = {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
+    // Utilisation du typage étendu de Request
+    const merchantId = req.merchantId;
+    const userId = req.userId;
+    const { id } = req.params;
+
+    if (!merchantId) {
+      res.status(401).json({
+        success: false,
+        message: 'Unauthorized',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
+    if (!userId) { // userId est maintenant obligatoire pour logActivity
+      res.status(401).json({
+        success: false,
+        message: 'Authentication required',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
+    if (!id) {
+      res.status(400).json({
+        success: false,
+        message: 'Product ID required',
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+
     try {
-      const merchantId = (req as any).merchantId;
-      const { id } = req.params;
-
-      if (!merchantId) {
-        res.status(401).json({
-          success: false,
-          message: 'Unauthorized',
-          code: 'AUTH_ERROR',
-        });
-        return;
-      }
-
-      if (!id) {
-        res.status(400).json({
-          success: false,
-          message: 'Product ID required',
-          code: 'VALIDATION_ERROR',
-        });
-        return;
-      }
-
-      const result = await productService.deleteProduct(id, merchantId);
+      const result = await productService.deleteProduct(id, merchantId, userId);
       res.status(200).json(result);
     } catch (error) {
-      if (error instanceof AppError) {
-        res.status(error.statusCode).json({
-          success: false,
-          message: error.message,
-          code: error.code,
-        });
-      } else {
-        next(error);
-      }
+      next(error); // La gestion d'erreur centralisée prendra le relais
     }
   },
 };

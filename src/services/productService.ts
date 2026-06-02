@@ -2,6 +2,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma/client';
 import { BaseService, ServiceDependencies } from './baseService';
 import { NotFoundError, ValidationError } from '../utils/errors';
+import { Product } from '@prisma/client'; // Import Product type from Prisma
+import { cacheService, cacheKeys } from './cacheService';
 import {
   CreateProductInput,
   UpdateProductInput,
@@ -21,8 +23,9 @@ export class ProductService extends BaseService {
    */
   async createProduct(
     input: CreateProductInput,
-    merchantId: string
-  ): Promise<any> {
+    merchantId: string,
+    userId: string
+  ): Promise<{ success: true; message: string; data: Product }> {
     return this.measurePerformance('createProduct', async () => {
       this.log('Creating product', {
         merchantId,
@@ -45,6 +48,22 @@ export class ProductService extends BaseService {
         productId: product.id,
         merchantId,
       });
+      
+      // Log activity
+      await this.logActivity({
+        userId,
+        merchantId,
+        action: 'PRODUCT_CREATED',
+        resourceType: 'Product',
+        resourceId: product.id,
+        oldValue: null,
+        newValue: product,
+      });
+
+      // Invalidate list cache for this merchant
+      const pattern = new RegExp(`products:${merchantId}:.*`);
+      await cacheService.deletePattern(pattern);
+      this.debug('Cache invalidated for merchant products list', { merchantId });
 
       return {
         success: true,
@@ -65,7 +84,7 @@ export class ProductService extends BaseService {
       page: number;
       limit: number;
     }
-  ): Promise<any> {
+  ): Promise<{ success: true; data: { products: Product[]; pagination: { page: number; limit: number; total: number; totalPages: number; } } }> {
     return this.measurePerformance('listProducts', async () => {
       this.debug('Listing products', {
         merchantId,
@@ -73,56 +92,56 @@ export class ProductService extends BaseService {
         limit: options.limit,
       });
 
-      const skip = (options.page - 1) * options.limit;
-
-      // Build where clause
-      const where: Prisma.ProductWhereInput = {
+      const cacheKey = cacheKeys.productsList(
         merchantId,
-      };
+        options.page,
+        options.limit,
+        options.search || options.category
+      );
 
-      if (options.category) {
-        where.category = options.category;
-      }
+      return cacheService.getOrSet(cacheKey, async () => {
+        const skip = (options.page - 1) * options.limit;
+        const where: Prisma.ProductWhereInput = { merchantId };
 
-      if (options.search) {
-        where.OR = [
-          { name: { contains: options.search, mode: 'insensitive' } },
-          { description: { contains: options.search, mode: 'insensitive' } },
-        ];
-      }
+        if (options.category) where.category = options.category;
+        if (options.search) {
+          where.OR = [
+            { name: { contains: options.search, mode: 'insensitive' } },
+            { description: { contains: options.search, mode: 'insensitive' } },
+          ];
+        }
 
-      // Get total count and products in parallel
-      const [total, products] = await Promise.all([
-        this.prisma.product.count({ where }),
-        this.prisma.product.findMany({
+        const [total, products] = await Promise.all([
+          this.prisma.product.count({ where }),
+          this.prisma.product.findMany({
+            where,
+            skip,
+            take: options.limit,
+            orderBy: { createdAt: 'desc' },
+          })
+        ]);
+
+        return {
+          success: true,
           where,
-          skip,
-          take: options.limit,
-          orderBy: { createdAt: 'desc' },
-        })
-      ]);
-
-      this.log(`Found ${products.length} products`, { merchantId });
-
-      return {
-        success: true,
-        data: {
-          products,
-          pagination: {
-            page: options.page,
-            limit: options.limit,
-            total,
-            totalPages: Math.ceil(total / options.limit),
+          data: {
+            products,
+            pagination: {
+              page: options.page,
+              limit: options.limit,
+              total,
+              totalPages: Math.ceil(total / options.limit),
+            },
           },
-        },
-      };
+        };
+      }, { ttl: 300000 }); // 5 minutes
     });
   }
 
   /**
    * Get single product
    */
-  async getProductById(productId: string, merchantId: string): Promise<any> {
+  async getProductById(productId: string, merchantId: string): Promise<{ success: true; data: Product }> {
     return this.measurePerformance('getProductById', async () => {
       this.debug('Getting product', { productId, merchantId });
 
@@ -159,8 +178,9 @@ export class ProductService extends BaseService {
   async updateProduct(
     productId: string,
     input: UpdateProductInput,
-    merchantId: string
-  ): Promise<any> {
+    merchantId: string,
+    userId: string
+  ): Promise<{ success: true; message: string; data: Product }> {
     return this.measurePerformance('updateProduct', async () => {
       this.debug('Updating product', { productId, merchantId });
 
@@ -182,6 +202,12 @@ export class ProductService extends BaseService {
         throw new NotFoundError('Product');
       }
 
+      const oldProduct = { ...product }; // Capture old state
+
+      // Invalidate caches
+      await cacheService.delete(cacheKeys.product(merchantId, productId));
+      await cacheService.deletePattern(new RegExp(`products:${merchantId}:.*`));
+
       // Update product
       const updatedProduct = await this.prisma.product.update({
         where: { id: productId },
@@ -198,6 +224,17 @@ export class ProductService extends BaseService {
       });
 
       this.log('Product updated successfully', { productId });
+      
+      // Log activity
+      await this.logActivity({
+        userId,
+        merchantId,
+        action: 'PRODUCT_UPDATED',
+        resourceType: 'Product',
+        resourceId: updatedProduct.id,
+        oldValue: oldProduct,
+        newValue: updatedProduct,
+      });
 
       return {
         success: true,
@@ -210,7 +247,11 @@ export class ProductService extends BaseService {
   /**
    * Delete product
    */
-  async deleteProduct(productId: string, merchantId: string): Promise<any> {
+  async deleteProduct(
+    productId: string,
+    merchantId: string,
+    userId: string
+  ): Promise<{ success: true; message: string }> {
     return this.measurePerformance('deleteProduct', async () => {
       this.debug('Deleting product', { productId, merchantId });
 
@@ -232,12 +273,29 @@ export class ProductService extends BaseService {
         throw new NotFoundError('Product');
       }
 
+      const deletedProduct = { ...product }; // Capture state before deletion
+
+      // Invalidate caches
+      await cacheService.delete(cacheKeys.product(merchantId, productId));
+      await cacheService.deletePattern(new RegExp(`products:${merchantId}:.*`));
+
       // Delete product
       await this.prisma.product.delete({
         where: { id: productId },
       });
 
       this.log('Product deleted successfully', { productId });
+      
+      // Log activity
+      await this.logActivity({
+        userId,
+        merchantId,
+        action: 'PRODUCT_DELETED',
+        resourceType: 'Product',
+        resourceId: productId,
+        oldValue: deletedProduct,
+        newValue: null,
+      });
 
       return {
         success: true,

@@ -49,6 +49,25 @@ export const validateQuery = (schema: ZodSchema) => {
 };
 
 /**
+ * Validate route parameters against Zod schema
+ */
+export const validateParam = (schema: ZodSchema) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const validated = schema.parse(req.params);
+      req.params = validated as any;
+      next();
+    } catch (error) {
+      logger.warn('Param validation failed', {
+        path: req.path,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+      next(error);
+    }
+  };
+};
+
+/**
  * Sanitize input to prevent XSS
  */
 export const sanitizeInput = (req: Request, res: Response, next: NextFunction): void => {

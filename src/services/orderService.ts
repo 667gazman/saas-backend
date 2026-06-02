@@ -1,9 +1,11 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, Order, OrderItem } from '@prisma/client';
 import { prisma } from '../prisma/client';
 import { BaseService, ServiceDependencies } from './baseService';
 import { NotFoundError, ValidationError } from '../utils/errors';
+import { CreateOrderInput } from '../validationSchemas';
 
 /**
+ * @typedef {Object} OrderWithItems - Type représentant une commande avec ses articles.
  * OrderService - handles order logic
  */
 export class OrderService extends BaseService {
@@ -14,7 +16,7 @@ export class OrderService extends BaseService {
   /**
    * Create a new order
    */
-  async createOrder(input: any, merchantId: string): Promise<any> {
+  async createOrder(input: CreateOrderInput, merchantId: string, userId: string): Promise<{ success: true; message: string; data: Order & { orderItems: OrderItem[] } }> {
     return this.measurePerformance('createOrder', async () => {
       this.log('Creating order', {
         merchantId,
@@ -26,8 +28,8 @@ export class OrderService extends BaseService {
       }
 
       // Calculate total
-      const totalAmount = input.orderItems.reduce(
-        (sum: number, item: any) => sum + item.price * item.quantity,
+      const totalAmount = input.orderItems.reduce( // input.orderItems est déjà typé par CreateOrderInput
+        (sum: number, item) => sum + item.price * item.quantity,
         0
       );
 
@@ -45,7 +47,7 @@ export class OrderService extends BaseService {
             deliveryMethod: input.deliveryMethod,
             merchantId,
             orderItems: {
-              create: input.orderItems.map((item: any) => ({
+              create: input.orderItems.map((item) => ({ // item est maintenant typé
                 productId: item.productId,
                 quantity: item.quantity,
                 price: item.price,
@@ -60,8 +62,19 @@ export class OrderService extends BaseService {
         return order;
       });
 
+      // Log activity
+      await this.logActivity({
+        userId,
+        merchantId,
+        action: 'ORDER_CREATED',
+        resourceType: 'Order',
+        resourceId: result.id,
+        oldValue: null,
+        newValue: result,
+      });
+
       this.log('Order created successfully', {
-        orderId: (result as any).id,
+        orderId: result.id,
         merchantId,
       });
 
@@ -83,7 +96,7 @@ export class OrderService extends BaseService {
       limit: number;
       status?: string;
     }
-  ): Promise<any> {
+  ): Promise<{ success: true; data: { orders: (Order & { orderItems: OrderItem[] })[]; pagination: { page: number; limit: number; total: number; totalPages: number; } } }> {
     return this.measurePerformance('listOrders', async () => {
       this.debug('Listing orders', {
         merchantId,
@@ -93,7 +106,7 @@ export class OrderService extends BaseService {
 
       const skip = (options.page - 1) * options.limit;
 
-      const where: any = { merchantId };
+      const where: Prisma.OrderWhereInput = { merchantId }; // Typage fort
       if (options.status) {
         where.status = options.status;
       }
@@ -130,7 +143,7 @@ export class OrderService extends BaseService {
   /**
    * Get single order
    */
-  async getOrderById(orderId: string, merchantId: string): Promise<any> {
+  async getOrderById(orderId: string, merchantId: string): Promise<{ success: true; data: Order & { orderItems: OrderItem[] } }> {
     return this.measurePerformance('getOrderById', async () => {
       this.debug('Getting order', { orderId, merchantId });
 
@@ -169,8 +182,9 @@ export class OrderService extends BaseService {
   async updateOrderStatus(
     orderId: string,
     status: string,
-    merchantId: string
-  ): Promise<any> {
+    merchantId: string,
+    userId: string
+  ): Promise<{ success: true; message: string; data: Order & { orderItems: OrderItem[] } }> {
     return this.measurePerformance('updateOrderStatus', async () => {
       this.debug('Updating order status', { orderId, status, merchantId });
 
@@ -196,6 +210,8 @@ export class OrderService extends BaseService {
         throw new NotFoundError('Order');
       }
 
+      const oldOrder = { ...order }; // Capture old state
+
       const updatedOrder = await this.prisma.order.update({
         where: { id: orderId },
         data: { status },
@@ -205,6 +221,17 @@ export class OrderService extends BaseService {
       });
 
       this.log('Order updated successfully', { orderId, status });
+
+      // Log activity
+      await this.logActivity({
+        userId,
+        merchantId,
+        action: 'ORDER_STATUS_UPDATED',
+        resourceType: 'Order',
+        resourceId: updatedOrder.id,
+        oldValue: oldOrder,
+        newValue: updatedOrder,
+      });
 
       return {
         success: true,
@@ -217,7 +244,7 @@ export class OrderService extends BaseService {
   /**
    * Delete order
    */
-  async deleteOrder(orderId: string, merchantId: string): Promise<any> {
+  async deleteOrder(orderId: string, merchantId: string, userId: string): Promise<{ success: true; message: string }> {
     return this.measurePerformance('deleteOrder', async () => {
       this.debug('Deleting order', { orderId, merchantId });
 
@@ -238,6 +265,8 @@ export class OrderService extends BaseService {
         throw new NotFoundError('Order');
       }
 
+      const deletedOrder = { ...order }; // Capture state before deletion
+
       await this.prisma.orderItem.deleteMany({
         where: { orderId },
       });
@@ -247,6 +276,17 @@ export class OrderService extends BaseService {
       });
 
       this.log('Order deleted successfully', { orderId });
+
+      // Log activity
+      await this.logActivity({
+        userId,
+        merchantId,
+        action: 'ORDER_DELETED',
+        resourceType: 'Order',
+        resourceId: orderId,
+        oldValue: deletedOrder,
+        newValue: null,
+      });
 
       return {
         success: true,

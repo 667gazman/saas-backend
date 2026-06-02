@@ -37,7 +37,7 @@ export const tenantMiddleware = (
     }
 
     // Get merchantId from JWT (authenticated routes) or header (public routes)
-    const merchantIdFromAuth = (req as any).merchantId;
+    const merchantIdFromAuth = req.merchantId;
     const merchantIdFromHeader = req.headers['x-merchant-id'] as string;
     const merchantId = merchantIdFromAuth || merchantIdFromHeader;
 
@@ -60,7 +60,7 @@ export const tenantMiddleware = (
     }
 
     // Set merchantId on request
-    (req as any).merchantId = merchantId;
+    req.merchantId = merchantId;
 
     logger.debug('Tenant validated', {
       merchantId: sanitizeMerchantId(merchantId),
@@ -96,7 +96,7 @@ export const tenantGuardMiddleware = (
   next: NextFunction
 ): void => {
   try {
-    const userMerchantId = (req as any).merchantId;
+    const userMerchantId = req.merchantId;
     const requestedMerchantId = req.params.merchantId || req.body?.merchantId;
 
     // If no merchantId in params/body, user can access
@@ -104,12 +104,17 @@ export const tenantGuardMiddleware = (
       return next();
     }
 
+    // Ensure userMerchantId is defined for comparison and sanitization
+    if (userMerchantId === undefined) {
+      throw new ForbiddenError(ERROR_MESSAGES.TENANT_INVALID);
+    }
+
     // Verify user's merchantId matches requested merchantId
     if (userMerchantId !== requestedMerchantId) {
       logger.security('Cross-tenant access attempt', {
         userMerchantId: sanitizeMerchantId(userMerchantId),
         requestedMerchantId: sanitizeMerchantId(requestedMerchantId),
-        userId: (req as any).userId,
+        userId: req.userId,
         path: req.path,
         ip: req.ip,
       });

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { orderService } from '../services/orderService';
 import { ZodError } from 'zod';
+import { CreateOrderSchema, ListOrdersQuerySchema } from '../validationSchemas';
 import { AppError } from '../utils/errors';
 
 /**
@@ -15,19 +16,26 @@ export const orderController = {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
+    // Utilisation du typage étendu de Request
+    const merchantId = req.merchantId;
+    const userId = req.userId; // Nécessaire pour l'audit trail
+
+    if (!merchantId || !userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Unauthorized',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
     try {
-      const merchantId = (req as any).merchantId;
-
-      if (!merchantId) {
-        res.status(401).json({
-          success: false,
-          message: 'Unauthorized',
-          code: 'AUTH_ERROR',
-        });
-        return;
-      }
-
-      const result = await orderService.createOrder(req.body, merchantId);
+      // Valider le corps de la requête
+      const validatedBody = CreateOrderSchema.parse(req.body);
+      const result = await orderService.createOrder(
+        validatedBody,
+        merchantId,
+        userId);
       res.status(201).json(result);
     } catch (error) {
       if (error instanceof AppError) {
@@ -50,21 +58,24 @@ export const orderController = {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
+    // Utilisation du typage étendu de Request
+    const merchantId = req.merchantId;
+
+    if (!merchantId) {
+      res.status(401).json({
+        success: false,
+        message: 'Unauthorized',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
     try {
-      const merchantId = (req as any).merchantId;
-
-      if (!merchantId) {
-        res.status(401).json({
-          success: false,
-          message: 'Unauthorized',
-          code: 'AUTH_ERROR',
-        });
-        return;
-      }
-
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 10;
-      const status = req.query.status as string | undefined;
+      // Valider les paramètres de requête
+      const validatedQuery = ListOrdersQuerySchema.parse(req.query);
+      const page = validatedQuery.page;
+      const limit = validatedQuery.limit;
+      const status = validatedQuery.status;
 
       const result = await orderService.listOrders(merchantId, {
         page,
@@ -94,28 +105,29 @@ export const orderController = {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
+    // Utilisation du typage étendu de Request
+    const merchantId = req.merchantId;
+    const { id } = req.params;
+
+    if (!merchantId) {
+      res.status(401).json({
+        success: false,
+        message: 'Unauthorized',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
+    if (!id) {
+      res.status(400).json({
+        success: false,
+        message: 'Order ID required',
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+
     try {
-      const merchantId = (req as any).merchantId;
-      const { id } = req.params;
-
-      if (!merchantId) {
-        res.status(401).json({
-          success: false,
-          message: 'Unauthorized',
-          code: 'AUTH_ERROR',
-        });
-        return;
-      }
-
-      if (!id) {
-        res.status(400).json({
-          success: false,
-          message: 'Order ID required',
-          code: 'VALIDATION_ERROR',
-        });
-        return;
-      }
-
       const result = await orderService.getOrderById(id, merchantId);
       res.status(200).json(result);
     } catch (error) {
@@ -139,30 +151,32 @@ export const orderController = {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
+    // Utilisation du typage étendu de Request
+    const merchantId = req.merchantId;
+    const userId = req.userId; // Nécessaire pour l'audit trail
+    const { id } = req.params;
+    const { status } = req.body;
+
+    if (!merchantId || !userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Unauthorized',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
+    if (!id || !status) {
+      res.status(400).json({
+        success: false,
+        message: 'Order ID and status required',
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+
     try {
-      const merchantId = (req as any).merchantId;
-      const { id } = req.params;
-      const { status } = req.body;
-
-      if (!merchantId) {
-        res.status(401).json({
-          success: false,
-          message: 'Unauthorized',
-          code: 'AUTH_ERROR',
-        });
-        return;
-      }
-
-      if (!id || !status) {
-        res.status(400).json({
-          success: false,
-          message: 'Order ID and status required',
-          code: 'VALIDATION_ERROR',
-        });
-        return;
-      }
-
-      const result = await orderService.updateOrderStatus(id, status, merchantId);
+      const result = await orderService.updateOrderStatus(id, status, merchantId, userId);
       res.status(200).json(result);
     } catch (error) {
       if (error instanceof AppError) {
@@ -185,29 +199,31 @@ export const orderController = {
     res: Response,
     next: NextFunction
   ): Promise<void> => {
+    // Utilisation du typage étendu de Request
+    const merchantId = req.merchantId;
+    const userId = req.userId; // Nécessaire pour l'audit trail
+    const { id } = req.params;
+
+    if (!merchantId || !userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Unauthorized',
+        code: 'AUTH_ERROR',
+      });
+      return;
+    }
+
+    if (!id) {
+      res.status(400).json({
+        success: false,
+        message: 'Order ID required',
+        code: 'VALIDATION_ERROR',
+      });
+      return;
+    }
+
     try {
-      const merchantId = (req as any).merchantId;
-      const { id } = req.params;
-
-      if (!merchantId) {
-        res.status(401).json({
-          success: false,
-          message: 'Unauthorized',
-          code: 'AUTH_ERROR',
-        });
-        return;
-      }
-
-      if (!id) {
-        res.status(400).json({
-          success: false,
-          message: 'Order ID required',
-          code: 'VALIDATION_ERROR',
-        });
-        return;
-      }
-
-      const result = await orderService.deleteOrder(id, merchantId);
+      const result = await orderService.deleteOrder(id, merchantId, userId);
       res.status(200).json(result);
     } catch (error) {
       if (error instanceof AppError) {

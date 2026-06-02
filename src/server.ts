@@ -1,11 +1,13 @@
 import app from './app';
 import { prisma } from './prisma/client';
+import { initSentry } from './utils/sentry';
 
 const PORT = process.env.PORT || 3000;
 
 const startServer = async () => {
   try {
     // Test DB connection
+    initSentry(); // Initialize Sentry before connecting to DB
     await prisma.$connect();
     console.log('✅ Database connected');
 

@@ -4,6 +4,8 @@
  * Ready for Redis integration in production
  */
 
+import getRedisClient from '../utils/redisClient';
+
 export interface CacheOptions {
   ttl?: number; // TTL in milliseconds
 }
@@ -19,6 +21,7 @@ interface CacheEntry<T> {
 export class CacheService {
   private store = new Map<string, CacheEntry<any>>();
   private cleanupInterval: NodeJS.Timeout | null = null;
+  private redis = getRedisClient();
 
   constructor() {
     this.startCleanupInterval();
@@ -27,7 +30,20 @@ export class CacheService {
   /**
    * Get value from cache
    */
-  get<T>(key: string): T | null {
+  async get<T>(key: string): Promise<T | null> {
+    // Try Redis first
+    if (this.redis) {
+      try {
+        const value = await this.redis.get(key);
+        if (value) {
+          return JSON.parse(value) as T;
+        }
+      } catch (err) {
+        console.warn(`[CacheService] Redis get error: ${err}`);
+      }
+    }
+
+    // Fallback to memory
     const entry = this.store.get(key);
 
     if (!entry) {
@@ -46,7 +62,7 @@ export class CacheService {
   /**
    * Set value in cache
    */
-  set<T>(key: string, value: T, options: CacheOptions = {}): void {
+  async set<T>(key: string, value: T, options: CacheOptions = {}): Promise<void> {
     const ttl = options.ttl || 5 * 60 * 1000; // Default 5 minutes
     const expiresAt = Date.now() + ttl;
 
@@ -54,24 +70,57 @@ export class CacheService {
       value,
       expiresAt,
     });
+
+    if (this.redis) {
+      try {
+        await this.redis.set(key, JSON.stringify(value), {
+          PX: ttl
+        });
+      } catch (err) {
+        console.warn(`[CacheService] Redis set error: ${err}`);
+      }
+    }
   }
 
   /**
    * Delete value from cache
    */
-  delete(key: string): boolean {
-    return this.store.delete(key);
+  async delete(key: string): Promise<boolean> {
+    const deletedMem = this.store.delete(key);
+    
+    if (this.redis) {
+      try {
+        await this.redis.del(key);
+      } catch (err) {
+        console.warn(`[CacheService] Redis delete error: ${err}`);
+      }
+    }
+    
+    return deletedMem;
   }
 
   /**
    * Clear all entries matching pattern
    */
-  deletePattern(pattern: RegExp): number {
+  async deletePattern(pattern: RegExp): Promise<number> {
     let deleted = 0;
     for (const key of this.store.keys()) {
       if (pattern.test(key)) {
         this.store.delete(key);
         deleted++;
+      }
+    }
+
+    if (this.redis) {
+      try {
+        const keys = await this.redis.keys('*');
+        const redisKeysToDelete = keys.filter(k => pattern.test(k));
+        if (redisKeysToDelete.length > 0) {
+          await this.redis.del(redisKeysToDelete);
+          deleted += redisKeysToDelete.length;
+        }
+      } catch (err) {
+        console.warn(`[CacheService] Redis deletePattern error: ${err}`);
       }
     }
     return deleted;
@@ -110,7 +159,7 @@ export class CacheService {
     options: CacheOptions = {}
   ): Promise<T> {
     // Try to get from cache
-    const cached = this.get<T>(key);
+    const cached = await this.get<T>(key);
     if (cached !== null) {
       return cached;
     }
@@ -119,7 +168,7 @@ export class CacheService {
     const value = await getter();
 
     // Cache it
-    this.set(key, value, options);
+    await this.set(key, value, options);
 
     return value;
   }

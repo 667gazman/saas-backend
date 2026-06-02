@@ -1,11 +1,11 @@
 # Build stage
-FROM node:18-slim AS builder
+FROM node:20-bookworm-slim AS builder
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN apt-get update -y && apt-get install -y openssl
-RUN npm ci
+RUN apt-get update -y && apt-get upgrade -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
+RUN npm ci --ignore-scripts
 
 COPY prisma ./prisma
 COPY tsconfig.json .
@@ -15,16 +15,24 @@ RUN npx prisma generate
 RUN npm run build
 
 # Runtime stage
-FROM node:18-slim AS runtime
+FROM node:20-bookworm-slim AS runtime
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN apt-get update -y && apt-get install -y openssl
-RUN npm ci --omit=dev
+# Set production environment
+ENV NODE_ENV=production
 
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules/.prisma/client ./node_modules/.prisma/client
+COPY package.json package-lock.json ./
+RUN apt-get update -y && \
+    apt-get upgrade -y && \
+    apt-get install -y openssl && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN npm ci --omit=dev --ignore-scripts
+
+COPY --from=builder --chown=node:node /app/dist ./dist
+COPY --from=builder --chown=node:node /app/node_modules/.prisma/client ./node_modules/.prisma/client
+
+USER node
 
 EXPOSE 3000
-ENV NODE_ENV=production
 CMD ["node", "dist/server.js"]

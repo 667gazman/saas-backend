@@ -1,40 +1,58 @@
-// @ts-nocheck
 import request from 'supertest';
 import app from '../../app';
-import { productService } from '../../services/productService';
+import { prisma } from '../../prisma/client';
 import { generateToken } from '../../utils/jwt';
+import { cleanDatabase } from '../../setup';
 
-const merchantId = 'c123456789012345678901234';
+describe('Products Integration (Real Database)', () => {
+  let token: string;
+  let merchantId: string;
 
-describe('Products integration (mocked service)', () => {
-  beforeEach(() => jest.restoreAllMocks());
+  beforeAll(async () => {
+    await cleanDatabase();
+    // Créer un merchant réel pour les tests
+    const merchant = await prisma.merchant.create({
+      data: {
+        name: 'Test Merchant',
+        email: 'test@merchant.com',
+        phone: '123456789',
+        address: 'Test Address'
+      }
+    });
+    merchantId = merchant.id;
+
+    const user = await prisma.user.create({
+      data: {
+        email: 'test@merchant.com',
+        password: 'hashed_password',
+        merchantId: merchant.id
+      }
+    });
+
+    token = generateToken({ userId: user.id, merchantId: merchant.id, email: user.email } as any);
+  });
+
+  afterAll(async () => {
+    await cleanDatabase();
+    await prisma.$disconnect();
+  });
 
   it('POST /api/products -> 201 (requires auth)', async () => {
-    jest.spyOn(productService, 'createProduct').mockResolvedValue({
-      success: true,
-      message: 'Product created successfully',
-      data: { id: 'prod-1', name: 'P' },
-    } as any);
-
-    const token = generateToken({ userId: 'u1', merchantId, email: 'a@b.com' } as any);
-
     const res = await request(app)
       .post('/api/products')
       .set('Authorization', `Bearer ${token}`)
-      .send({ name: 'Product', price: 10 });
+      .send({ name: 'Real Product', price: 99.99, stock: 10 });
 
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
+    
+    // Vérifier en DB
+    const product = await prisma.product.findFirst({ where: { name: 'Real Product' } });
+    expect(product).toBeDefined();
+    expect(product?.price).toBe(99.99);
   });
 
   it('GET /api/products -> 200 (requires auth)', async () => {
-    jest.spyOn(productService, 'listProducts').mockResolvedValue({
-      success: true,
-      data: { products: [], pagination: { page: 1, limit: 10, total: 0, totalPages: 0 } },
-    } as any);
-
-    const token = generateToken({ userId: 'u1', merchantId, email: 'a@b.com' } as any);
-
     const res = await request(app)
       .get('/api/products')
       .set('Authorization', `Bearer ${token}`);

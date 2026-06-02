@@ -27,7 +27,10 @@ const envSchema = z.object({
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),
   TWILIO_PHONE_NUMBER: z.string().optional(),
-  REDIS_URL: z.string().optional(),
+  SENTRY_DSN: z.string().url().optional(),
+  SENTRY_ENVIRONMENT: z.string().default('development'),
+  REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  REDIS_ENABLED: z.coerce.boolean().default(false),
   REDIS_PASSWORD: z.string().min(1, 'REDIS_PASSWORD cannot be empty if provided').optional(),
 });
 

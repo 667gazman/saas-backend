@@ -1,10 +1,12 @@
 import jwt from 'jsonwebtoken';
 import { env } from '../env';
 import { JwtPayload } from '../types';
+import { Secret, SignOptions } from 'jsonwebtoken'; // Import types explicitly
 
 export const generateToken = (payload: JwtPayload): string => {
-  // cast to any to avoid TypeScript mismatches with jsonwebtoken types
-  return jwt.sign(payload as any, env.JWT_SECRET as any, { expiresIn: env.JWT_EXPIRE } as any);
+  // Ensure payload and secret types are compatible with jsonwebtoken
+  const options: SignOptions = { expiresIn: env.JWT_EXPIRE as any };
+  return jwt.sign(payload, env.JWT_SECRET as Secret, options);
 };
 
 export const verifyToken = (token: string): JwtPayload => {

@@ -8,13 +8,11 @@ services:
       POSTGRES_DB: saasdb
     volumes:
       - db-data:/var/lib/postgresql/data
+    ports:
+      - '5433:5432'  # Map le port 5432 du conteneur sur le port 5433 de l'hôte pour éviter les conflits
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d saasdb"]
       interval: 5s
-      timeout: 5s
-      retries: 5
-#    ports:
-#      - '5433:5432'  # Exposer uniquement si nécessaire pour le debug externe
 
   redis:
     image: redis:7-alpine

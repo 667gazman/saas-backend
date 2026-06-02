@@ -9,7 +9,11 @@ import {
   RegisterResponse,
   LoginResponse,
 } from '../types/auth';
-import { resetLoginAttempts, trackLoginAttempt } from '../middleware/auth';
+import getRedisClient from '../utils/redisClient';
+import { AUTH_CONFIG } from '../constants';
+
+// In-memory fallback store for login attempts if Redis is unavailable
+const loginAttempts = new Map<string, { count: number; firstAttempt: number }>();
 
 /**
  * Type for transaction result
@@ -33,6 +37,7 @@ export class AuthService extends BaseService {
   constructor(dependencies: ServiceDependencies) {
     super(dependencies);
   }
+  private redis = getRedisClient();
 
   /**
    * Register a new merchant
@@ -113,6 +118,7 @@ export class AuthService extends BaseService {
   /**
    * Login user
    */
+  // ... (méthode login existante)
   async login(input: LoginInput): Promise<LoginResponse> {
     return this.measurePerformance('login', async () => {
       this.debug('Login attempt', { email: input.email });
@@ -129,7 +135,7 @@ export class AuthService extends BaseService {
         this.logSecurity('Failed login attempt - user not found', {
           email: input.email,
         });
-        trackLoginAttempt(input.email, false);
+        await this.trackLoginAttempt(input.email, false);
         throw new AuthError('Invalid email or password');
       }
 
@@ -144,13 +150,13 @@ export class AuthService extends BaseService {
           email: input.email,
           userId: user.id,
         });
-        trackLoginAttempt(input.email, false);
+        await this.trackLoginAttempt(input.email, false);
         throw new AuthError('Invalid email or password');
       }
 
       // Reset login attempts on successful login
-      resetLoginAttempts(input.email);
-      trackLoginAttempt(input.email, true);
+      await this.resetLoginAttempts(input.email);
+      await this.trackLoginAttempt(input.email, true);
 
       this.log('User logged in successfully', {
         userId: user.id,
@@ -252,6 +258,79 @@ export class AuthService extends BaseService {
         },
       };
     });
+  }
+
+  /**
+   * Track failed login attempts
+   */
+  public async trackLoginAttempt(email: string, success: boolean): Promise<void> {
+    try {
+      if (this.redis) {
+        const key = `login:attempts:${email}`;
+        if (success) {
+          await this.redis.del(key);
+        } else {
+          const count = await this.redis.incr(key);
+          if (count === 1) {
+            await this.redis.expire(key, Math.ceil(AUTH_CONFIG.LOGIN_ATTEMPTS_WINDOW_MS / 1000));
+          }
+        }
+        return;
+      }
+    } catch (err) {
+      this.warn('Redis trackLoginAttempt failed, falling back to memory', { err: err instanceof Error ? err.message : String(err) });
+    }
+
+    // Fallback to memory
+    if (success) {
+      loginAttempts.delete(email);
+    } else {
+      const now = Date.now();
+      const attempt = loginAttempts.get(email);
+      if (attempt) {
+        attempt.count++;
+      } else {
+        loginAttempts.set(email, { count: 1, firstAttempt: now });
+      }
+    }
+  }
+
+  /**
+   * Reset login attempts for an email
+   */
+  public async resetLoginAttempts(email: string): Promise<void> {
+    try {
+      if (this.redis) {
+        await this.redis.del(`login:attempts:${email}`);
+        return;
+      }
+    } catch (err) {
+      this.warn('Redis resetLoginAttempts failed, falling back to memory', { err: err instanceof Error ? err.message : String(err) });
+    }
+
+    loginAttempts.delete(email);
+  }
+
+  /**
+   * Check if login attempts limit has been exceeded
+   */
+  public async isLoginLimitExceeded(email: string): Promise<{ exceeded: boolean; retryAfter?: number }> {
+    if (this.redis) {
+      const key = `login:attempts:${email}`;
+      const count = await this.redis.get(key);
+      if (count && parseInt(count) >= AUTH_CONFIG.LOGIN_ATTEMPTS_LIMIT) {
+        const ttl = await this.redis.ttl(key);
+        return { exceeded: true, retryAfter: ttl > 0 ? ttl : undefined };
+      }
+    } else {
+      // Fallback to memory
+      const attempt = loginAttempts.get(email);
+      if (attempt && attempt.count >= AUTH_CONFIG.LOGIN_ATTEMPTS_LIMIT && (Date.now() - attempt.firstAttempt) < AUTH_CONFIG.LOGIN_ATTEMPTS_WINDOW_MS) {
+        const retryAfter = Math.ceil((AUTH_CONFIG.LOGIN_ATTEMPTS_WINDOW_MS - (Date.now() - attempt.firstAttempt)) / 1000);
+        return { exceeded: true, retryAfter };
+      }
+    }
+    return { exceeded: false };
   }
 }
 

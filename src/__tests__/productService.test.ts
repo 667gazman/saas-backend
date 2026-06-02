@@ -33,7 +33,8 @@ describe('ProductService', () => {
         category: 'test',
         stock: 10,
       },
-      'merchant-1'
+      'merchant-1',
+      'test-user-id'
     );
 
     expect(result.success).toBe(true);

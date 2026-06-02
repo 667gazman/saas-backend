@@ -1,78 +1,83 @@
 import { PrismaClient } from '@prisma/client';
-import { logger, LogContext } from '../utils/logger';
+import { logger } from '../utils/logger';
 
 /**
- * Service dependencies
+ * Service dependencies interface
  */
 export interface ServiceDependencies {
   prisma: PrismaClient;
 }
 
 /**
- * Base service class with DI and common utilities
+ * Base service class with common utilities
  */
-export class BaseService {
+export abstract class BaseService {
   protected prisma: PrismaClient;
-  protected logger = logger;
-  protected serviceName: string;
 
-  constructor(dependencies: ServiceDependencies) {
-    this.prisma = dependencies.prisma;
-    this.serviceName = this.constructor.name;
+  constructor(deps: ServiceDependencies) {
+    this.prisma = deps.prisma;
   }
 
   /**
-   * Set logger context
+   * Logs an activity to the audit trail.
+   * Does not throw an error if logging fails to avoid blocking the main transaction.
    */
-  protected setLoggerContext(context: LogContext): void {
-    this.logger.setContext({
-      service: this.serviceName,
-      ...context,
-    });
-  }
-
-  /**
-   * Clear logger context
-   */
-  protected clearLoggerContext(): void {
-    this.logger.clearContext();
-  }
-
-  /**
-   * Log info (shorthand for logger.info)
-   */
-  protected log(message: string, context?: LogContext): void {
-    this.logger.info(`[${this.serviceName}] ${message}`, context);
-  }
-
-  /**
-   * Log warning
-   */
-  protected warn(message: string, context?: LogContext): void {
-    this.logger.warn(`[${this.serviceName}] ${message}`, context);
-  }
-
-  /**
-   * Log error
-   */
-  protected error(message: string, context?: LogContext): void {
-    this.logger.error(`[${this.serviceName}] ${message}`, context);
-  }
-
-  /**
-   * Log debug (only in development)
-   */
-  protected debug(message: string, context?: LogContext): void {
-    if (process.env.NODE_ENV === 'development') {
-      this.logger.debug(`[${this.serviceName}] ${message}`, context);
+  protected async logActivity(params: {
+    merchantId: string;
+    userId?: string;
+    action: string;
+    resourceType: string;
+    resourceId: string;
+    oldValue?: any;
+    newValue?: any;
+  }): Promise<void> {
+    try {
+      await this.prisma.activityLog.create({
+        data: {
+          ...params,
+          timestamp: new Date(),
+        },
+      });
+    } catch (error) {
+      logger.error('Failed to record activity log', { error, params });
     }
   }
 
   /**
-   * Log security event
+   * Log info level message
    */
-  protected logSecurity(message: string, context?: LogContext): void {
-    this.logger.security(`[${this.serviceName}] ${message}`, context);
+  protected log(message: string, context?: Record<string, any>): void {
+    logger.info(`[${this.constructor.name}] ${message}`, context);
+  }
+
+  /**
+   * Log warn level message
+   */
+  protected warn(message: string, context?: Record<string, any>): void {
+    logger.warn(`[${this.constructor.name}] ${message}`, context);
+  }
+
+  /**
+   * Log error level message
+   */
+  protected error(message: string, context?: Record<string, any>): void {
+    logger.error(`[${this.constructor.name}] ${message}`, context);
+  }
+
+  /**
+   * Log debug level message
+   */
+  protected debug(message: string, context?: Record<string, any>): void {
+    if (process.env.NODE_ENV === 'development') {
+      logger.debug(`[${this.constructor.name}] ${message}`, context);
+    }
+  }
+
+  /**
+   * Log security level message
+   */
+  protected logSecurity(message: string, context?: Record<string, any>): void {
+    logger.security(`[${this.constructor.name}] ${message}`, context);
   }
 
   /**
@@ -81,21 +86,21 @@ export class BaseService {
   protected async measurePerformance<T>(
     operation: string,
     fn: () => Promise<T>,
-    context?: LogContext
+    context?: Record<string, any>
   ): Promise<T> {
     const start = Date.now();
     try {
       const result = await fn();
       const duration = Date.now() - start;
-      this.logger.performance(operation, duration, {
-        service: this.serviceName,
+      logger.performance(operation, duration, {
+        service: this.constructor.name,
         ...context,
       });
       return result;
     } catch (error) {
       const duration = Date.now() - start;
-      this.logger.performance(operation, duration, {
-        service: this.serviceName,
+      logger.performance(operation, duration, {
+        service: this.constructor.name,
         error: error instanceof Error ? error.message : 'Unknown error',
         ...context,
       });
@@ -112,15 +117,5 @@ export class BaseService {
     return this.prisma.$transaction(async (tx) => {
       return fn(tx as PrismaClient);
     });
-  }
-
-  /**
-   * Handle service error
-   */
-  protected handleError(error: unknown, context?: LogContext): never {
-    const message =
-      error instanceof Error ? error.message : 'Unknown error occurred';
-    this.error(message, context);
-    throw error;
   }
 }
